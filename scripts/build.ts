@@ -2,7 +2,6 @@
 
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import {
   CLIENT_BUILD_RECORD_PATH,
@@ -11,6 +10,7 @@ import {
   resolveClientBuildEnvironment,
   writeClientBuildRecord,
 } from './client-build-environment.ts'
+import { extname, resolve } from 'node:path'
 
 /** Run one package script through the package manager that invoked this build. */
 function runScript(script: string, environment: NodeJS.ProcessEnv): void {
@@ -18,17 +18,25 @@ function runScript(script: string, environment: NodeJS.ProcessEnv): void {
   if (packageManager === undefined || packageManager === '') {
     throw new Error('build: npm_execpath is unavailable; invoke the build through a package script')
   }
-  const result = spawnSync(process.execPath, [packageManager, 'run', script], {
+
+  // On Windows, pnpm may be a native .exe. Node cannot run it as a script.
+  const isWindowsExe =
+    process.platform === 'win32' && extname(packageManager).toLowerCase() === '.exe'
+
+  const command = isWindowsExe ? packageManager : process.execPath
+  const args = isWindowsExe ? ['run', script] : [packageManager, 'run', script]
+
+  const result = spawnSync(command, args, {
     cwd: resolve(import.meta.dirname, '..'),
     env: environment,
     stdio: 'inherit',
   })
+
   if (result.error !== undefined) throw result.error
   if (result.status !== 0) {
     throw new Error(`build: ${script} exited with ${String(result.status ?? result.signal)}`)
   }
 }
-
 /** Run the full build selected by `--profile` or `DSH_BUILD_CLIENT_PROFILE`. */
 function main(): void {
   const { values } = parseArgs({
